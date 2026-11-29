@@ -227,6 +227,7 @@ tbody tr:hover,tbody tr:focus-within { background:var(--hover-soft) }
 .guide-tabs { margin-bottom:28px }
 #breakdown a { width:fit-content; color:var(--text); text-decoration:underline; text-underline-offset:3px }
 #breakdown a:hover,#breakdown a:focus-visible { color:var(--accent-ink) }
+#flow > div,#spending-flow > div { cursor:pointer }
 #flow > div:hover,#flow > div:focus-within { background:var(--hover) }
 #ledger-context { margin:14px 0; color:var(--muted) }
 #ledger-context button { margin:4px 0 }

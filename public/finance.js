@@ -196,7 +196,8 @@ function report() {
       const label = point.date.toLocaleDateString('pt-BR',{month:'short'}).replace('.','');
       col.title = label+' · Receitas '+amount(point.income)+' · Despesas '+amount(point.spent)+' · Faturas '+amount(point.invoices);
       col.setAttribute('aria-label',col.title);
-    col.tabIndex = 0;
+      col.tabIndex = 0;
+      pickMonth(col,point.date);
       bars.className = 'bars';
       for (const [index,value] of [point.income,point.spent].entries()) {
         const bar = tag('i');
@@ -243,6 +244,20 @@ function report() {
     position.append(tag('dt',name),tag('dd',amount(value)));
   }
 }
+// Clicar numa coluna dos gráficos mensais leva o seletor de mês para aquele mês.
+function pickMonth(col, date) {
+  const key = date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');
+  col.onclick = () => {
+    if (month.value === key) return;
+    month.value = key;
+    month.dispatchEvent(new Event('input'));
+  };
+  col.onkeydown = event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    col.onclick();
+  };
+}
 // Gasto mensal: cada compra no mês em que foi feita (cartão pela data da compra, parceladas com o total).
 function showSpending() {
   const loaded = data.sources.length > 0 || data.accounts.some(a => a.type === 'CASH' && a.currency === currency.value);
@@ -275,6 +290,7 @@ function showSpending() {
     col.title = label+' · Gasto '+(loaded ? money(point.total) : '—');
     col.setAttribute('aria-label',col.title);
     col.tabIndex = 0;
+    pickMonth(col,point.date);
     bars.className = 'bars';
     bar.style.height = (point.total/peak*100)+'%';
     bars.append(bar);
