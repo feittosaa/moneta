@@ -196,7 +196,7 @@ export function purchases(data, currency, today = new Date().toLocaleDateString(
   for (const t of data.transactions) {
     if (t.currency !== currency || cards.has(t.account) || !counted(t) || t.amount >= 0) continue;
     if (t.account.startsWith('wallet-') && t.kind === 'adjustment') continue;
-    out.push({date:t.date,description:t.description,category:t.category,amount:-t.amount,account:t.account});
+    out.push({date:t.date,description:t.description,category:t.category,amount:-t.amount,account:t.account,tx:t});
   }
   const groups = new Map();
   for (const card of data.accounts.filter(a => a.type === 'CREDIT' && a.currency === currency)) {
@@ -214,7 +214,7 @@ export function purchases(data, currency, today = new Date().toLocaleDateString(
         groups.get(key).push({t,date});
         continue;
       }
-      out.push({date:t.purchaseDate || t.date,description:t.description,category:t.category,amount:-t.amount,account:t.account});
+      out.push({date:t.purchaseDate || t.date,description:t.description,category:t.category,amount:-t.amount,account:t.account,tx:t});
     }
   }
   for (const group of groups.values()) {

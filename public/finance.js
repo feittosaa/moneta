@@ -304,7 +304,11 @@ function showSpending() {
     track.max = Math.max(1,current.total); track.value = value;
     track.style.setProperty('--category-color',categoryColor(id));
     track.setAttribute('aria-label',categoryName(id));
-    row.append(categoryLabel(id),tag('strong',money(value)),track);
+    const link = tag('a');
+    link.href = '#transacoes?'+new URLSearchParams({mes:period,categoria:String(id ?? 'none'),origem:'compras'});
+    link.title = 'Ver as compras de '+categoryName(id)+' neste mês';
+    link.append(categoryLabel(id));
+    row.append(link,tag('strong',money(value)),track);
     breakdown.append(row);
   }
   if (!breakdown.childElementCount) breakdown.append(tag('p','Nenhuma compra neste mês.'));
@@ -319,7 +323,12 @@ function ledger() {
   const unlisted = unlistedRows(data,currency.value).filter(t => allMonths() || t.date.startsWith(month.value || 'invalid'));
   let transactions = [...unlisted,...(allMonths() ? data.transactions.filter(t => t.currency === currency.value) : periodRows())]
     .sort((a,b) => b.date.localeCompare(a.date));
-  if (ledgerScope) {
+  if (ledgerScope === 'compras') {
+    // As compras do Gasto mensal: pela data da compra, parceladas com o valor total.
+    transactions = spending(data,month.value,currency.value).rows.map(p => p.tx ? {...p.tx,date:p.date} :
+      {...p,amount:-p.amount,description:p.description+(p.installments ? ' ('+p.installments+'x)' : ''),projected:!p.unlisted,parcelada:!!p.installments});
+    transactions.sort((a,b) => b.date.localeCompare(a.date));
+  } else if (ledgerScope) {
     const summary = summarize(data,month.value,currency.value);
     transactions = ledgerScope === 'faturas' ? summary.invoiceRows : summary.expenses;
     if (selected === 'invoice') {
@@ -330,7 +339,10 @@ function ledger() {
     transactions.sort((a,b) => b.date.localeCompare(a.date));
   }
   $('#ledger-context').hidden = !ledgerScope;
-  $('#ledger-context-label').textContent = ledgerScope === 'faturas' ? 'Compras das faturas do mês selecionado.' : 'Despesas do mês selecionado fora das faturas de cartão.';
+  $('#ledger-context-label').textContent = {faturas:'Compras das faturas do mês selecionado.',
+    compras:'Compras feitas no mês selecionado, pela data da compra (parceladas com o valor total), como no Gasto mensal.'}[ledgerScope] ||
+    'Despesas do mês selecionado fora das faturas de cartão.';
+  $('#clear-ledger-context').textContent = ledgerScope === 'compras' ? 'Ver todas as transações do mês' : 'Ver transações pela data da compra';
   const rows = transactions.filter(t => (!$('#account').value || t.account === $('#account').value) &&
     (!selected || String(t.category ?? 'none') === selected) && t.description.toLocaleLowerCase().includes(query));
   const accounts = new Map(data.accounts.map(a => [a.id,accountName(a)]));
@@ -342,8 +354,8 @@ function ledger() {
     }
     const value = tag('span',money(t.amount));
     if (t.amount > 0) value.className = 'amount-income';
-    return [t.category === 'invoice' || t.projected ? '—' : t.unlisted ? 'Desde '+formatDate(t.date) : formatDate(t.date),t.projected ? t.description : open,
-      accounts.get(t.account) || '—',categoryLabel(t.category),t.projected ? (t.category === 'invoice' ? 'Sem detalhamento' : 'Prevista') : t.pending?'Pendente':'Efetivada',value];
+    return [t.category === 'invoice' || (t.projected && !t.parcelada) ? '—' : t.unlisted ? 'Desde '+formatDate(t.date) : formatDate(t.date),t.projected ? t.description : open,
+      accounts.get(t.account) || '—',categoryLabel(t.category),t.projected ? (t.category === 'invoice' ? 'Sem detalhamento' : t.parcelada ? 'Parcelada' : 'Prevista') : t.pending?'Pendente':'Efetivada',value];
   });
   $('#ledger').replaceChildren(table(['Data','Descrição','Conta','Categoria','Situação','Valor'],records,'Nenhuma transação para estes filtros.'));
   if (rows.length > ledgerLimit) {
@@ -1004,7 +1016,7 @@ export function navigate() {
       $('#ledger-period').value = 'month';
       $('#period').hidden = false;
     }
-    ledgerScope = ['despesas','faturas'].includes(params.get('origem')) ? params.get('origem') : null;
+    ledgerScope = ['despesas','faturas','compras'].includes(params.get('origem')) ? params.get('origem') : null;
     const category = $('#filter-category');
     if (params.get('categoria') === 'invoice' && ![...category.options].some(o => o.value === 'invoice'))
       category.add(new Option('Fatura sem detalhamento','invoice'));
@@ -1093,7 +1105,7 @@ export async function refresh() {
   choices(currency,[...units].sort().map(u => [u,u]));
   currency.value = data.currency;
   choices($('#account'),[['','Todas'],...data.accounts.map(a => [a.id,accountName(a)])]);
-  choices($('#filter-category'),[['','Todas'],['none','Sem categoria'],...(ledgerScope ? [['invoice','Fatura sem detalhamento']] : []),...data.categories.map(c => [c.id,c.name])]);
+  choices($('#filter-category'),[['','Todas'],['none','Sem categoria'],...(ledgerScope && ledgerScope !== 'compras' ? [['invoice','Fatura sem detalhamento']] : []),...data.categories.map(c => [c.id,c.name])]);
   const latest = data.sources.map(s => s.updated).sort().at(-1);
   // O rodapé do menu mostra a versão do app; a data dos dados fica na dica do botão Sincronizar.
   $('#sync').title = 'Atualizar agora os dados disponíveis no MeuPluggy. '+(latest ? 'Dados de '+new Date(latest).toLocaleString('pt-BR')+'.' : 'Nenhum dado importado.');
