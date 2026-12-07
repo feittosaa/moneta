@@ -140,6 +140,7 @@ export function initFinance(db) {
     CREATE TABLE IF NOT EXISTS wallet(id TEXT PRIMARY KEY,date TEXT NOT NULL,currency TEXT NOT NULL,amount INTEGER NOT NULL,kind TEXT NOT NULL,description TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notes(tx TEXT PRIMARY KEY, note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assignments(tx TEXT PRIMARY KEY, category INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS rule_skips(rule INTEGER NOT NULL, tx TEXT NOT NULL, PRIMARY KEY(rule,tx));
     CREATE TABLE IF NOT EXISTS preferences(name TEXT PRIMARY KEY,value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS portfolio_history(item TEXT NOT NULL, day TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(item,day));
     CREATE TABLE IF NOT EXISTS snapshots(item TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL);
@@ -224,6 +225,8 @@ export function overview(db, {frozen = true} = {}) {
   const inherited = catalogRules(db, categories);
   const notes = new Map(db.prepare('SELECT * FROM notes').all().map(r => [r.tx,r.note]));
   const history = new Map(frozen ? db.prepare('SELECT tx,category FROM rule_history').all().map(row => [row.tx,row.category]) : []);
+  // Lançamentos que já existiam quando a regra foi criada e que ela não alcança, até a pessoa aplicá-la ao histórico.
+  const skips = new Set(frozen ? db.prepare('SELECT rule,tx FROM rule_skips').all().map(row => row.rule+' '+row.tx) : []);
   const internalCategories = new Set(categories.filter(c => c.internal).map(c => c.id));
   const normalizedRules = rules.map(rule => ({...rule,matches:rule.conditions ? condition({op:rule.mode,conditions:rule.conditions}) : tx => fold(tx.description).includes(fold(rule.term))}));
   const manual = new Map(db.prepare('SELECT * FROM assignments').all().map(x => [x.tx, x.category]));
@@ -240,7 +243,7 @@ export function overview(db, {frozen = true} = {}) {
     const creditAccounts = new Set(data.accounts.filter(a => a.type === 'CREDIT').map(a => a.id));
     for (const tx of data.transactions) {
       const description = fold(tx.description);
-      const rule = normalizedRules.find(r => r.active !== false && r.matches?.(tx));
+      const rule = normalizedRules.find(r => r.active !== false && !skips.has(r.id+' '+tx.id) && r.matches?.(tx));
       const automatic = history.has(tx.id) ? history.get(tx.id) : inherited.find(r => r.matches?.(tx))?.category;
       const cardPayment = creditAccounts.has(tx.account) && tx.amount > 0 && /^(?:pagamento\b|pagamentos validos normais$)/.test(description);
       const movement = cardPayment ? 'Pagamento de fatura' : investmentCategory(tx);
@@ -296,13 +299,16 @@ export function overview(db, {frozen = true} = {}) {
   const currency = db.prepare("SELECT value FROM preferences WHERE name='currency'").get()?.value || 'BRL';
   return {currency,bills,categories,rules,vouchers,goals,catalogRules:inherited.map(({matches,...rule}) => rule),accounts,holdings,transactions,sources};
 }
+function categoryChanges(before, after) {
+  const next = new Map(after.map(tx => [tx.id, tx.category]));
+  return before.filter(tx => tx.category !== (next.get(tx.id) ?? null)).map(tx => ({
+    id:tx.id, date:tx.date, description:tx.description, account:tx.account, amount:tx.amount, currency:tx.currency,
+    from:tx.category, to:next.get(tx.id) ?? null}));
+}
 // Lançamentos cuja categoria muda quando as regras passam a valer para todo o histórico.
 export function ruleChanges(db) {
   const { transactions } = overview(db);
-  const next = new Map(overview(db, {frozen:false}).transactions.map(tx => [tx.id, tx.category]));
-  const changes = transactions.filter(tx => tx.category !== (next.get(tx.id) ?? null)).map(tx => ({
-    id:tx.id, date:tx.date, description:tx.description, account:tx.account, amount:tx.amount, currency:tx.currency,
-    from:tx.category, to:next.get(tx.id) ?? null}));
+  const changes = categoryChanges(transactions, overview(db, {frozen:false}).transactions);
   const token = createHash('sha256').update(JSON.stringify(changes.map(c => [c.id, c.from, c.to]))).digest('hex');
   return { total: transactions.length, changes, token };
 }
@@ -412,12 +418,13 @@ export function editFinance(db, path, body) {
       editFinance(db,'/api/assignment',body);
       if (body.note.trim()) db.prepare('INSERT OR REPLACE INTO notes VALUES (?,?)').run(body.id,body.note.trim());
       else db.prepare('DELETE FROM notes WHERE tx=?').run(body.id);
-      if (body.ruleTerm != null) editFinance(db,'/api/rules',{term:body.ruleTerm,category:body.category});
-      if (body.rule != null) editFinance(db,'/api/rules',{name:body.rule.name,mode:body.rule.mode,active:true,priority:body.rule.priority,
+      let created;
+      if (body.ruleTerm != null) created = editFinance(db,'/api/rules',{term:body.ruleTerm,category:body.category});
+      if (body.rule != null) created = editFinance(db,'/api/rules',{name:body.rule.name,mode:body.rule.mode,active:true,priority:body.rule.priority,
         conditions:inheritDocument(db,body.id,body.rule.conditions),category:body.category});
       db.exec('COMMIT');
+      return created;
     } catch (error) { db.exec('ROLLBACK'); throw error; }
-    return;
   }
   if (path === '/api/settings/currency') {
     if (!Intl.supportedValuesOf('currency').includes(body.currency)) bad('Moeda inválida.');
@@ -433,10 +440,15 @@ export function editFinance(db, path, body) {
       if (body.token != null && body.token !== token)
         throw Object.assign(new Error('As alterações mudaram desde a prévia. Abra a revisão de novo.'), {status:409});
       // Remove classificações congeladas por importações limitadas a lançamentos novos.
-      db.exec('DELETE FROM rule_history');
+      db.exec('DELETE FROM rule_history; DELETE FROM rule_skips');
       db.exec('COMMIT');
       return { total, changed: changes.length };
     } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  if (path === '/api/rules/history') {
+    // Leva a regra recém-criada aos lançamentos que já existiam, os mesmos mostrados na criação.
+    if (!Number.isSafeInteger(body.id) || !db.prepare('SELECT 1 FROM rules WHERE id=?').get(body.id)) bad('Regra desconhecida.');
+    return { changed: db.prepare('DELETE FROM rule_skips WHERE rule=?').run(body.id).changes };
   }
   if (path === '/api/rules/import') return importRuleCatalog(db, body);
   const category = body.category;
@@ -457,7 +469,14 @@ export function editFinance(db, path, body) {
       // Desempates usam a ordem de criação. Reserva bits para criações offline nos dois aparelhos.
       const last = db.prepare('SELECT max(id) AS id FROM rules').get().id || 0;
       const id = Math.max(last+1,Date.now()*2048+randomInt(2048));
+      // A regra nova vale para os lançamentos que chegarem. Os já existentes que ela mudaria ficam de fora
+      // e voltam como prévia, para a pessoa decidir se aplica a eles também.
+      const before = overview(db).transactions;
       db.prepare('INSERT INTO rules(id,term,category,definition,priority) VALUES(?,?,?,?,?)').run(id,name,category,definition,priority);
+      const changes = categoryChanges(before, overview(db).transactions);
+      const skip = db.prepare('INSERT OR IGNORE INTO rule_skips VALUES (?,?)');
+      for (const change of changes) skip.run(id,change.id);
+      return { id, changes };
     }
     return;
   }
@@ -474,6 +493,7 @@ export function editFinance(db, path, body) {
     try {
       db.prepare('UPDATE categories SET deleted=1 WHERE id=?').run(body.id);
       for (const table of ['rules','assignments','rule_history']) db.prepare('DELETE FROM '+table+' WHERE category=?').run(body.id);
+      db.exec('DELETE FROM rule_skips WHERE rule NOT IN (SELECT id FROM rules)');
       db.prepare('UPDATE vouchers SET category=NULL WHERE category=?').run(body.id);
       // Sem a categoria, o limite viraria limite do total: ele sai junto.
       db.prepare("DELETE FROM goals WHERE kind='limit' AND category=?").run(body.id);
@@ -498,6 +518,7 @@ export function editFinance(db, path, body) {
     if (body.key != null) return removeCatalogRule(db,body.key);
     if (!Number.isInteger(body.id)) bad('Regra inválida.');
     db.prepare('DELETE FROM rules WHERE id=?').run(body.id);
+    db.prepare('DELETE FROM rule_skips WHERE rule=?').run(body.id);
   } else {
     const id = label(body.id);
     const exists = db.prepare(`

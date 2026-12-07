@@ -148,7 +148,7 @@ function autoBackup() {
 autoBackup();
 let syncJob;
 let restarting = false;
-const edits = ['/api/categories/edit','/api/categories/remove','/api/wallet','/api/categories/color','/api/rules/edit','/api/transaction','/api/settings/currency','/api/categories','/api/rules','/api/rules/remove','/api/rules/import','/api/rules/apply','/api/assignment','/api/vouchers','/api/vouchers/remove','/api/goals','/api/goals/remove','/api/goals/deposit','/api/goals/deposit/remove'];
+const edits = ['/api/categories/edit','/api/categories/remove','/api/wallet','/api/categories/color','/api/rules/edit','/api/transaction','/api/settings/currency','/api/categories','/api/rules','/api/rules/remove','/api/rules/import','/api/rules/apply','/api/rules/history','/api/assignment','/api/vouchers','/api/vouchers/remove','/api/goals','/api/goals/remove','/api/goals/deposit','/api/goals/deposit/remove'];
 const assets = new Map([
   ['/peer-ui.mjs',['text/javascript','peer-ui.mjs']],
   ['/device-unlock.mjs',['text/javascript','device-unlock.mjs']],

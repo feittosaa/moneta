@@ -35,7 +35,10 @@ test('sincronização paginada, classificação e patrimônio por moeda', async 
   const defaultId = purchase().category;
   editFinance(db,'/api/categories',{name:'Cafeterias'});
   const category = overview(db).categories.find(c => c.name === 'Cafeterias').id;
-  editFinance(db,'/api/rules',{term:'CAFE',category});
+  const created = editFinance(db,'/api/rules',{term:'CAFE',category});
+  assert.deepEqual(created.changes.map(c => [c.id,c.to]),['bill','future','purchase','lastmonth'].map(id => [id,category]));
+  assert.equal(purchase().category,defaultId);
+  editFinance(db,'/api/rules/history',{id:created.id});
   assert.equal(purchase().category,category);
   editFinance(db,'/api/assignment',{id:'purchase',category:defaultId});
   await synchronize(db,get);

@@ -148,10 +148,10 @@ section:not(#relatorio)>p,section:not(#relatorio)>h2 { margin:14px 0 }
 .date-picker { display:inline-grid; place-items:center; padding:0 10px; background:var(--field); color:var(--text); border:1px solid var(--field-line) }
 #period button:hover { border-color:var(--accent) }
 
-#apply-dialog p { margin:0 }
-#apply-dialog #apply-summary { margin-top:0; color:var(--text) }
-#apply-preview .scroll { max-height:min(50vh,26rem); margin:0 }
-#apply-preview th { position:sticky; top:0 }
+#apply-dialog p, #rule-history p { margin:0 }
+#apply-dialog #apply-summary, #rule-history #rule-history-summary { margin-top:0; color:var(--text) }
+#apply-preview .scroll, #rule-history-preview .scroll { max-height:min(50vh,26rem); margin:0 }
+#apply-preview th, #rule-history-preview th { position:sticky; top:0 }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap }
 
 #voucher-error:empty { display:none }
@@ -495,7 +495,7 @@ dialog[open]:not(:has(> form)) { display:grid; gap:14px; align-content:start }
 dialog p { margin:0 }
 dialog .dialog-actions { margin-top:8px; padding-top:16px; border-top:1px solid var(--line) }
 dialog .dialog-actions button { min-width:7rem }
-#apply-dialog { width:min(64rem,calc(100% - 28px)) }
+#apply-dialog, #rule-history { width:min(64rem,calc(100% - 28px)) }
 #peer-qr-dialog,#web-peer-dialog,#peer-inherit-dialog { width:min(520px,calc(100% - 28px)) }
 #peer-qr-next { order:1 }
 #tx-details { overflow-wrap:anywhere }

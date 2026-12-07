@@ -140,7 +140,9 @@ test('regras combinam documento do destinatário e grupos E/OU', () => {
   db.prepare('INSERT INTO snapshots VALUES(?,?,?)').run('i',JSON.stringify({accounts:[],holdings:[],transactions:rows}),'2026-11-01');
   const conditions = [{field:'receiver_document',op:'equals',value:'123.456.789-01'},
     {op:'or',conditions:['farmacia','consulta'].map(value => ({field:'description',op:'contains',value}))}];
-  editFinance(db,'/api/rules',{name:'Despesas de saúde',category,mode:'and',conditions});
+  const created = editFinance(db,'/api/rules',{name:'Despesas de saúde',category,mode:'and',conditions});
+  assert.deepEqual(created.changes.map(c => c.id),['a','b']);
+  editFinance(db,'/api/rules/history',{id:created.id});
   assert.deepEqual(overview(db).transactions.filter(t => t.category === category).map(t => t.id),['a','b']);
   assert.ok(overview(db).transactions.every(t => !Object.hasOwn(t,'receiverDocument')));
   db.close();
@@ -166,6 +168,40 @@ test('regra criada pela transação herda o CPF ou CNPJ do destinatário sem exp
   db.close();
 });
 
+test('regra nova vale para transações novas e só alcança o histórico quando aplicada', () => {
+  const db = new DatabaseSync(':memory:');
+  initFinance(db);
+  editFinance(db,'/api/categories',{name:'Padaria'});
+  const padaria = overview(db).categories.find(c => c.name === 'Padaria').id;
+  const insert = (item,transactions) => db.prepare('INSERT OR REPLACE INTO snapshots VALUES(?,?,?)')
+    .run(item,JSON.stringify({accounts:[],holdings:[],transactions}),'2026-11-01');
+  const old = ['a','b','c'].map(id => ({id,description:id === 'c' ? 'Posto' : 'Padaria Pão Quente',amount:-1000,providerCategory:'',date:'2026-11-01'}));
+  insert('i',old);
+  editFinance(db,'/api/assignment',{id:'b',category:overview(db).categories.find(c => c.key === 'mercado').id});
+  const category = id => overview(db).transactions.find(t => t.id === id).category;
+  const before = category('a');
+  // A transação com categoria manual e a que a regra não alcança ficam fora da prévia.
+  const created = editFinance(db,'/api/rules',{term:'pao quente',category:padaria});
+  assert.deepEqual(created.changes.map(c => [c.id,c.from,c.to]),[['a',before,padaria]]);
+  assert.equal(category('a'),before);
+  insert('j',[{id:'d',description:'Padaria Pão Quente',amount:-500,providerCategory:'',date:'2026-11-05'}]);
+  assert.equal(category('d'),padaria);
+  // A revisão geral do histórico também alcança a regra que ficou só para as novas.
+  assert.deepEqual(ruleChanges(db).changes.map(c => c.id),['a']);
+  assert.deepEqual(editFinance(db,'/api/rules/history',{id:created.id}),{changed:1});
+  assert.equal(category('a'),padaria);
+  assert.throws(() => editFinance(db,'/api/rules/history',{id:1}),/desconhecida/);
+  // Criada pela transação, a regra mostra as outras transações que ela mudaria.
+  editFinance(db,'/api/categories',{name:'Combustível'});
+  const fuel = overview(db).categories.find(c => c.name === 'Combustível').id;
+  insert('k',[{id:'e',description:'Posto',amount:-2000,providerCategory:'',date:'2026-11-06'}]);
+  const fromTx = editFinance(db,'/api/transaction',{id:'e',note:'',category:fuel,rule:{name:'Posto',mode:'and',conditions:[{field:'description',op:'contains',value:'posto'}]}});
+  assert.deepEqual(fromTx.changes.map(c => c.id),['c']);
+  editFinance(db,'/api/rules/remove',{id:fromTx.id});
+  assert.equal(db.prepare('SELECT count(*) AS n FROM rule_skips').get().n,0);
+  db.close();
+});
+
 test('prioridade de 1 a 10 decide entre regras que se sobrepõem', () => {
   const db = new DatabaseSync(':memory:');
   initFinance(db);
@@ -173,8 +209,8 @@ test('prioridade de 1 a 10 decide entre regras que se sobrepõem', () => {
   const id = name => overview(db).categories.find(c => c.name === name).id;
   db.prepare('INSERT INTO snapshots VALUES(?,?,?)').run('i',JSON.stringify({accounts:[],holdings:[],
     transactions:[{id:'a',description:'Uber viagem',amount:-1000,providerCategory:'',date:'2026-11-01'}]}),'2026-11-01');
-  editFinance(db,'/api/rules',{term:'uber',category:id('Geral')});
-  editFinance(db,'/api/rules',{term:'uber viagem',category:id('Específica'),priority:1});
+  for (const rule of [{term:'uber',category:id('Geral')},{term:'uber viagem',category:id('Específica'),priority:1}])
+    editFinance(db,'/api/rules/history',{id:editFinance(db,'/api/rules',rule).id});
   assert.equal(overview(db).transactions[0].category,id('Específica'));
   const rule = overview(db).rules.find(r => r.term === 'uber viagem');
   editFinance(db,'/api/rules/edit',{id:rule.id,term:'uber viagem',category:id('Específica'),priority:9});

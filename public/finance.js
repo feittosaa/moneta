@@ -393,11 +393,12 @@ function openTransaction(tx) {
     const submit = form.querySelector('button:not([type])');
     submit.disabled = true;
     try {
-      await request('transaction',{id:tx.id,note:note.value,category:Number(category.value)||null,
+      const created = await request('transaction',{id:tx.id,note:note.value,category:Number(category.value)||null,
         rule:createRule.checked ? {name:tx.description.slice(0,100),mode:ruleMode.value,priority:Number(rulePriority.value),conditions} : null});
       dialog.close();
       await refresh();
       notify('Transação salva.');
+      offerHistory(created);
     } catch (error) { $('#tx-error').textContent = error.message; notify(error.message); }
     finally { submit.disabled = false; }
   };
@@ -863,6 +864,31 @@ function conditionEditor(root, conditions, inherit) {
   }
   renderGroup(root,conditions);
 }
+// Uma regra nova vale para as transações que chegarem. Se ela mudaria a categoria de transações já
+// existentes, mostra quais são e deixa a pessoa aplicá-la a elas também.
+function offerHistory(created) {
+  if (!Number.isSafeInteger(created?.id) || !created.changes?.length) return;
+  const dialog = $('#rule-history'), apply = $('#rule-history-apply'), count = created.changes.length;
+  const accounts = new Map(data.accounts.map(a => [a.id,accountLabel(a)]));
+  const value = t => hiddenAmounts ? '••••' : (t.amount/100).toLocaleString('pt-BR',{style:'currency',currency:t.currency || currency.value});
+  $('#rule-history-summary').textContent = count > 1 ? `A regra mudaria a categoria de ${count} transações que já existem:` :
+    'A regra mudaria a categoria de 1 transação que já existe:';
+  $('#rule-history-preview').replaceChildren(table(['Data','Descrição','Conta','Valor','Categoria atual','Nova categoria'],
+    created.changes.map(t => [formatDate(t.date),t.description,accounts.get(t.account) || '—',value(t),categoryLabel(t.from),categoryLabel(t.to)]),''));
+  apply.textContent = count > 1 ? `Aplicar às ${count} transações` : 'Aplicar à transação';
+  apply.disabled = false;
+  $('#rule-history-skip').onclick = () => dialog.close();
+  apply.onclick = async () => {
+    apply.disabled = true;
+    try {
+      await request('rules/history',{id:created.id});
+      dialog.close();
+      await refresh();
+      notify(count > 1 ? `Regra aplicada a ${count} transações do histórico.` : 'Regra aplicada a 1 transação do histórico.');
+    } catch (error) { $('#rule-history-summary').textContent = error.message; apply.disabled = false; }
+  };
+  dialog.showModal();
+}
 function editRule(rule = {}) {
   const dialog = $('#rule-editor'), form = $('#edit-rule-form');
   const field = name => form.elements.namedItem(name);
@@ -887,10 +913,11 @@ function editRule(rule = {}) {
     const submit = form.querySelector('[type=submit]');
     submit.disabled = true;
     try {
-      await request(editing ? 'rules/edit' : 'rules',{key:rule.key,id:rule.id,name:field('title').value,
+      const created = await request(editing ? 'rules/edit' : 'rules',{key:rule.key,id:rule.id,name:field('title').value,
         active:field('active').checked,mode:field('mode').value,priority:Number(field('priority').value),
         conditions,category:Number(field('category').value)});
       dialog.close(); await refresh(); notify('Regra salva.');
+      if (!editing) offerHistory(created);
     } catch (error) { $('#edit-error').textContent = error.message; }
     finally { submit.disabled = false; }
   };
