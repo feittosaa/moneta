@@ -40,7 +40,7 @@ export async function decryptVault(password, envelope) {
   let bytes;
   try {
     bytes = await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:header},key,envelope.subarray(headerSize+ivSize));
-  } catch { throw Error('Senha incorreta ou cofre danificado.'); }
+  } catch { throw Object.assign(Error('Senha incorreta ou cofre danificado.'),{wrongPassword:true}); }
   return {bytes:new Uint8Array(bytes),encrypt:writer(key,header)};
 }
 

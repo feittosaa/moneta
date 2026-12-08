@@ -370,8 +370,9 @@ async function prepare() {
     } catch (error) {
       finance?.close();
       unlockError.textContent = error.message;
-      // A senha guardada para a biometria não abre mais o cofre: apaga e volta para a senha.
-      if (viaDevice) {
+      // A senha guardada para a biometria não abre mais o cofre: apaga e volta para a senha. Outras falhas,
+      // como um cofre que a versão atual não consegue abrir, não dizem nada sobre a senha e mantêm a passkey.
+      if (viaDevice && error.wrongPassword) {
         await store.setExtra('biometric',null).catch(() => {});
         deviceButton.hidden = true;
         password.value = '';

@@ -20,7 +20,7 @@ test('o cofre web restaura os lançamentos e rejeita senha errada ou backup alte
   assert.ok(Buffer.from(backup).indexOf(transaction.description) < 0);
   finance.close();
 
-  await assert.rejects(decryptVault('senha-errada',backup),/Senha incorreta/);
+  await assert.rejects(decryptVault('senha-errada',backup),error => /Senha incorreta/.test(error.message) && error.wrongPassword === true);
   const tampered = backup.slice();
   tampered[tampered.length-1] ^= 1;
   await assert.rejects(decryptVault('teste-controlado',tampered),/cofre danificado/);
