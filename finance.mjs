@@ -129,10 +129,13 @@ function creditHistory(db) {
 }
 // Metas: juntar dinheiro (save), com aportes e retiradas registrados à mão, ou limite de gasto mensal
 // (limit) numa categoria ou no total, medido pela data da compra, como no Gasto mensal.
-export function initGoals(db) {
+// Tabelas que surgiram depois da primeira versão. A Moneta Web cria estas antes de conferir o esquema
+// de um cofre ou backup antigo; toda tabela nova entra aqui, não só em initFinance.
+export function initNewTables(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS goals(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL,
       amount INTEGER NOT NULL, category INTEGER, deadline TEXT, created TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS goal_deposits(id TEXT PRIMARY KEY, goal INTEGER NOT NULL, date TEXT NOT NULL, amount INTEGER NOT NULL, description TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS goal_deposits(id TEXT PRIMARY KEY, goal INTEGER NOT NULL, date TEXT NOT NULL, amount INTEGER NOT NULL, description TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS rule_skips(rule INTEGER NOT NULL, tx TEXT NOT NULL, PRIMARY KEY(rule,tx));`);
 }
 export function initFinance(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY, name TEXT NOT NULL, key TEXT UNIQUE NOT NULL, custom INTEGER NOT NULL, internal INTEGER NOT NULL);
@@ -140,13 +143,12 @@ export function initFinance(db) {
     CREATE TABLE IF NOT EXISTS wallet(id TEXT PRIMARY KEY,date TEXT NOT NULL,currency TEXT NOT NULL,amount INTEGER NOT NULL,kind TEXT NOT NULL,description TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notes(tx TEXT PRIMARY KEY, note TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS assignments(tx TEXT PRIMARY KEY, category INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS rule_skips(rule INTEGER NOT NULL, tx TEXT NOT NULL, PRIMARY KEY(rule,tx));
     CREATE TABLE IF NOT EXISTS preferences(name TEXT PRIMARY KEY,value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS portfolio_history(item TEXT NOT NULL, day TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(item,day));
     CREATE TABLE IF NOT EXISTS snapshots(item TEXT PRIMARY KEY, payload TEXT NOT NULL, updated TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS vouchers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, currency TEXT NOT NULL, amount INTEGER NOT NULL,
       category INTEGER, frequency TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT, weekdays INTEGER NOT NULL DEFAULT 0);`);
-  initGoals(db);
+  initNewTables(db);
   const seedHistory = db.prepare('INSERT OR IGNORE INTO portfolio_history VALUES (?,?,?)');
   for (const row of db.prepare('SELECT * FROM snapshots').all()) {
     const {accounts,holdings} = JSON.parse(row.payload);

@@ -49,3 +49,19 @@ test('cofre web de antes das metas abre e passa a guardar metas', async () => {
     assert.equal(opened.read('finance').goals[0].saved,25000);
   } finally { opened.close(); }
 });
+
+test('cofre web de antes das regras com histórico opcional abre e passa a guardar as exceções', async () => {
+  const SQL = await initSqlJs();
+  const fresh = openFinance(SQL);
+  fresh.db.exec('DROP TABLE rule_skips');
+  const bytes = fresh.snapshot();
+  fresh.close();
+  const opened = openFinance(SQL,bytes);
+  try {
+    const category = opened.read('finance').categories.find(c => !c.internal).id;
+    const created = opened.edit('rules',{name:'Padaria',mode:'and',active:true,priority:5,
+      conditions:[{field:'description',op:'contains',value:'padaria'}],category});
+    assert.ok(Number.isSafeInteger(created.id));
+    assert.deepEqual(opened.edit('rules/history',{id:created.id}),{changed:0});
+  } finally { opened.close(); }
+});
