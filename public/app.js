@@ -3,7 +3,13 @@ import { refresh as refreshFinance, initializeFinance, navigate, syncFinance } f
 import { registerGuideWidget } from './guide.js';
 import { biometricState, biometricPassword, enrollBiometric, forgetBiometric, installUpdate } from './device-unlock.mjs';
 const $ = selector => document.querySelector(selector);
-const message = text => { $('#message').textContent = text; };
+let messageTimer;
+const message = text => {
+  $('#message').textContent = text;
+  clearTimeout(messageTimer);
+  // O aviso some sozinho após 5 s; textos longos ganham mais tempo de leitura.
+  if (text) messageTimer = setTimeout(() => { $('#message').textContent = ''; }, Math.max(5000, text.length * 60));
+};
 async function request(path, body) {
   const options = body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   const response = await fetch('/api/' + path, options);
