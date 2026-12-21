@@ -477,6 +477,12 @@ test('pagamento a mais na fatura fechada abate a fatura em aberto estimada', asy
   const data = {categories:[],holdings:[],accounts:[card],bills:[bill],transactions:[tx]};
   const open = cardPeriod(data,card,'2027-01','2026-12-21');
   assert.deepEqual([open.open,open.amount,open.advance,open.remaining],[true,370000,350000,20000]);
+  // A despesa do adiantamento fica no mês em que foi pago; a fatura seguinte conta só o restante.
+  assert.equal(summarize(data,'2026-12','BRL','2026-12-21').invoices,750000);
+  assert.equal(summarize(data,'2027-01','BRL','2026-12-21').invoices,20000);
+  data.bills.push({id:'jan',account:'xp',due:'2027-01-10',amount:370000,currency:'BRL',payments:[]});
+  assert.equal(summarize(data,'2027-01','BRL','2027-01-05').invoices,20000);
+  data.bills.pop();
   bill.payments.pop();
   assert.equal(cardPeriod(data,card,'2027-01','2026-12-21').remaining,370000);
 });

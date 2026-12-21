@@ -61,6 +61,24 @@ export function cardCycle(data, card) {
   }
   return {cycle,dates,known:Boolean(close && due)};
 }
+// Pagamento a mais numa fatura fechada: a XP vincula o adiantamento da fatura seguinte à última fechada.
+// Devolve as partes que excedem o total, na data em que foram pagas, para contar a despesa no mês do pagamento.
+export function excessPayments(bill) {
+  let left = Math.max(0,bill.amount);
+  const excess = [];
+  for (const p of (bill.payments || []).filter(p => p.currency === bill.currency).sort((a,b) => (a.date || '').localeCompare(b.date || ''))) {
+    const over = p.amount - Math.max(0,left);
+    left -= p.amount;
+    if (over > 0) excess.push({date:p.date,amount:over});
+  }
+  return excess;
+}
+// O excedente da fatura anterior do cartão, que abate a fatura deste mês.
+export function carriedAdvance(data, card, month) {
+  const previous = (data.bills || []).filter(b => b.account === card.id && b.currency === card.currency && monthOf(b.due) < month)
+    .sort((a,b) => a.due.localeCompare(b.due)).at(-1);
+  return previous ? excessPayments(previous).reduce((s,p) => s+p.amount,0) : 0;
+}
 export function cardPeriod(data, card, month, today) {
   const bills = (data.bills || []).filter(b => b.account === card.id && b.currency === card.currency);
   const official = bills.filter(b => monthOf(b.due) === month);
@@ -165,11 +183,7 @@ export function cardPeriod(data, card, month, today) {
   const linkedRows = rows.filter(t => official.some(b => b.id === t.billId));
   const statementRows = linkedRows.length ? linkedRows : rows;
   const estimated = amount != null && !official.length && !reportedOpen;
-  // Adiantamento: a XP vincula o pagamento antecipado à última fatura fechada, que fica paga a mais.
-  // O excedente abate a fatura em aberto estimada; `amount` segue sendo o total das compras.
-  const previous = bills.filter(b => monthOf(b.due) < month).sort((a,b) => a.due.localeCompare(b.due)).at(-1);
-  const overpaid = previous ? (previous.payments || []).filter(p => p.currency === card.currency)
-    .reduce((s,p) => s+p.amount,0) - Math.max(0,previous.amount) : 0;
-  const advance = open && estimated && overpaid > 0 ? Math.min(amount,overpaid) : 0;
+  // O adiantamento abate a fatura em aberto estimada; `amount` segue sendo o total das compras.
+  const advance = open && estimated ? Math.min(amount,carriedAdvance(data,card,month)) : 0;
   return {amount,advance,remaining:amount == null ? null : amount-advance,paid,rows:statementRows,official,openMonth,open,estimated,closingDate,dueDate};
 }

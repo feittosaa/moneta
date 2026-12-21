@@ -1,5 +1,5 @@
 import {investmentCategory} from './movement.mjs';
-import {cardPeriod, cardRows, shift, unlistedDescription} from './card-periods.mjs';
+import {cardPeriod, cardRows, carriedAdvance, excessPayments, shift, unlistedDescription} from './card-periods.mjs';
 const sum = (list, value) => list.reduce((total,row) => total + value(row),0);
 const total = values => values.includes(null) ? null : sum(values,v => v);
 // Legacy snapshots can lack both bill IDs and cycle dates. Only attribute purchases
@@ -113,14 +113,22 @@ export function summarize(data, month, currency, today = new Date().toLocaleDate
     const remainder = amount + sum(charges,t => t.amount);
     if (remainder) invoiceByCategory.set('invoice',(invoiceByCategory.get('invoice')||0)+remainder);
   }
-  let allocated = 0;
+  let allocated = 0, advanced = 0;
   for (const card of data.accounts.filter(a => a.type === 'CREDIT' && a.currency === currency)) {
     const period = cardPeriod(data,card,month,today);
     const charges = period.rows.filter(t => !isPayment(t));
     const official = due.filter(b => b.account === card.id);
+    // Adiantamento: o que foi pago a mais numa fatura conta no mês do pagamento e sai da fatura seguinte.
+    const paidAhead = sum(bills.filter(b => b.account === card.id).flatMap(excessPayments).filter(p => p.date?.startsWith(month)),p => p.amount);
+    if (paidAhead) {
+      advanced += paidAhead;
+      allocate(paidAhead,[]);
+    }
     if (official.length) {
+      const carried = Math.min(carriedAdvance(data,card,month),sum(official,b => Math.max(0,b.amount)));
+      advanced -= carried;
       for (const bill of official) {
-        allocate(Math.max(0,bill.amount),charges.filter(t => t.billId === bill.id || (!t.billId && official.length === 1)));
+        allocate(Math.max(0,bill.amount)-(bill === official[0] ? carried : 0),charges.filter(t => t.billId === bill.id || (!t.billId && official.length === 1)));
       }
       continue;
     }
@@ -136,13 +144,13 @@ export function summarize(data, month, currency, today = new Date().toLocaleDate
       allocate(paid,detail);
       allocated += paid;
     } else if (month >= today.slice(0,7) && period.amount != null) {
-      projected += period.amount;
+      projected += period.remaining;
       estimatedCards.add(card.id);
-      allocate(period.amount,charges);
+      allocate(period.remaining,charges);
     }
   }
   allocate(invoiceFallback-allocated,[]);
-  const invoices = projected + sum(due,b => Math.max(0,b.amount)) + invoiceFallback;
+  const invoices = projected + sum(due,b => Math.max(0,b.amount)) + invoiceFallback + advanced;
   const spent = debit + cashSpent + voucherSpent + invoices;
   // Na visão geral as faturas formam uma linha só; a composição por categoria fica em invoiceByCategory.
   const byCategory = new Map();
@@ -150,7 +158,7 @@ export function summarize(data, month, currency, today = new Date().toLocaleDate
   if (invoices) byCategory.set('invoices',invoices);
   const missingBills = data.accounts.some(a => a.type === 'CREDIT' && a.currency === currency &&
     !estimatedCards.has(a.id) && !paidFromBank.has(a.id) && !due.some(b => b.account === a.id) && !creditPayments.some(t => t.account === a.id));
-  return {income,debit,cashSpent,voucherSpent,projected,invoices,invoiceFallback,missingBills,spent,byCategory,invoiceByCategory,inferred,invoiceRows,expenses,...portfolio(data,currency)};
+  return {income,debit,cashSpent,voucherSpent,projected,advanced,invoices,invoiceFallback,missingBills,spent,byCategory,invoiceByCategory,inferred,invoiceRows,expenses,...portfolio(data,currency)};
 }
 
 export function portfolio(data,currency) {
