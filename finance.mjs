@@ -639,7 +639,7 @@ function unlistedAmount(card, data, today) {
   if (!open?.open || !open.estimated) return 0;
   let listed = 0;
   // Parcelas futuras: cinco anos cobrem qualquer parcelamento.
-  for (let n = 0; n < 60; n++) listed += cardPeriod(data,card,shift(month+'-01',n).slice(0,7),today).amount || 0;
+  for (let n = 0; n < 60; n++) listed += cardPeriod(data,card,shift(month+'-01',n).slice(0,7),today).remaining || 0;
   const gap = card.balance - listed;
   return gap >= unlistedMinimum ? gap : 0;
 }

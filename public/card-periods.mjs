@@ -165,5 +165,11 @@ export function cardPeriod(data, card, month, today) {
   const linkedRows = rows.filter(t => official.some(b => b.id === t.billId));
   const statementRows = linkedRows.length ? linkedRows : rows;
   const estimated = amount != null && !official.length && !reportedOpen;
-  return {amount,paid,rows:statementRows,official,openMonth,open,estimated,closingDate,dueDate};
+  // Adiantamento: a XP vincula o pagamento antecipado à última fatura fechada, que fica paga a mais.
+  // O excedente abate a fatura em aberto estimada; `amount` segue sendo o total das compras.
+  const previous = bills.filter(b => monthOf(b.due) < month).sort((a,b) => a.due.localeCompare(b.due)).at(-1);
+  const overpaid = previous ? (previous.payments || []).filter(p => p.currency === card.currency)
+    .reduce((s,p) => s+p.amount,0) - Math.max(0,previous.amount) : 0;
+  const advance = open && estimated && overpaid > 0 ? Math.min(amount,overpaid) : 0;
+  return {amount,advance,remaining:amount == null ? null : amount-advance,paid,rows:statementRows,official,openMonth,open,estimated,closingDate,dueDate};
 }

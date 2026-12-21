@@ -151,9 +151,10 @@ function report() {
     }).filter(Boolean);
     if (open.length) {
       const label = open.some(bill => bill.estimated) ? 'Fatura em aberto (estimada)' : 'Fatura em aberto';
-      indicators.append(metrics([[label,sum(open,bill => bill.amount),'invoice-metric']]).firstChild);
+      indicators.append(metrics([[label,sum(open,bill => bill.remaining),'invoice-metric']]).firstChild);
       indicators.classList.add('with-invoice');
-      const note = tag('small',open.length === 1 ? '1 cartão' : open.length+' cartões');
+      const advance = sum(open,bill => bill.advance);
+      const note = tag('small',(open.length === 1 ? '1 cartão' : open.length+' cartões')+(advance ? ' · '+money(advance)+' já adiantados' : ''));
       note.className = 'expense-detail';
       indicators.lastChild.append(note);
     }
@@ -431,14 +432,15 @@ function cards() {
   const period = cardPeriod(data,card,month.value,day);
   const open = period.openMonth && cardPeriod(data,card,period.openMonth,day);
   const openLabel = open?.open ? 'Fatura em aberto'+(open.estimated ? ' (estimada)' : '')+' · '+period.openMonth.split('-').reverse().join('/') : 'Fatura atual em aberto';
-  pane.append(metrics([[openLabel,open?.open ? open.amount : null,'invoice-metric'],['Limite total',card.limit],['Limite utilizado',card.used]]));
+  pane.append(metrics([[openLabel,open?.open ? open.remaining : null,'invoice-metric'],['Limite total',card.limit],['Limite utilizado',card.used]]));
   if (card.usedAsOf) {
     pane.append(tag('p','Limite utilizado em '+formatDate(card.usedAsOf)+'. Na coleta mais recente, a Pluggy retornou saldo do cartão zerado e limite utilizado calculado de '+money(card.reportedUsed)+'.'));
   }
   const status = period.official.length ? 'fechada' : period.open ? (period.estimated ? 'em aberto · estimada' : 'em aberto') : 'estimada';
   const [year,number] = month.value.split('-');
   pane.append(tag('h2','Fatura de '+number+'/'+year+(period.amount == null ? '' : ' · '+status)),
-    tag('p',period.amount == null ? (period.paid ? 'Pagamento de fatura identificado no mês · '+money(period.paid) : 'Fatura indisponível para este período.') : money(period.amount)));
+    tag('p',period.amount == null ? (period.paid ? 'Pagamento de fatura identificado no mês · '+money(period.paid) : 'Fatura indisponível para este período.') :
+      money(period.amount)+(period.advance ? ' · '+money(period.advance)+' já adiantados · falta pagar '+money(period.remaining) : '')));
   if (!period.official.length && period.amount != null && period.dueDate) {
     pane.append(tag('p',[period.closingDate && 'Fechamento previsto em '+formatDate(period.closingDate),'Vencimento previsto em '+formatDate(period.dueDate)].filter(Boolean).join(' · ')));
   }

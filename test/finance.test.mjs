@@ -467,3 +467,16 @@ test('saldo do cartão acima das compras listadas vira compra não detalhada at�
   assert.equal(overview(db).accounts.find(a => a.id === 'card').unlisted,undefined);
   db.close();
 });
+
+test('pagamento a mais na fatura fechada abate a fatura em aberto estimada', async () => {
+  const {cardPeriod} = await import('../public/card-periods.mjs');
+  const card = {id:'xp',type:'CREDIT',currency:'BRL',due:'2026-12-10'};
+  const bill = {id:'dez',account:'xp',close:'2026-12-03',due:'2026-12-10',amount:400000,currency:'BRL',
+    payments:[{date:'2026-12-10',amount:400000,currency:'BRL'},{date:'2026-12-20',amount:350000,currency:'BRL'}]};
+  const tx = {account:'xp',currency:'BRL',description:'Loja',date:'2026-12-15',amount:-370000,pending:true,forecast:'2027-01'};
+  const data = {categories:[],holdings:[],accounts:[card],bills:[bill],transactions:[tx]};
+  const open = cardPeriod(data,card,'2027-01','2026-12-21');
+  assert.deepEqual([open.open,open.amount,open.advance,open.remaining],[true,370000,350000,20000]);
+  bill.payments.pop();
+  assert.equal(cardPeriod(data,card,'2027-01','2026-12-21').remaining,370000);
+});
